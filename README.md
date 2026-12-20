@@ -2,6 +2,8 @@
 
 Ancient counsel for modern life. Ask a life question and receive a calm, structured reading through the Bhagavad Gita and Kautilya's Arthashastra, powered by Gemini.
 
+Made by Sushanta for people.
+
 ## What it does
 
 - A one-page counsel desk: write your situation, pick both texts, the Gita, or the Arthashastra, and receive a structured reading.

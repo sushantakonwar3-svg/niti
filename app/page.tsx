@@ -344,6 +344,9 @@ export default function HomePage() {
           <p className="footer__note">
             Built for reflection. Not a substitute for professional care.
           </p>
+          <p className="footer__note" style={{ color: "rgba(248, 241, 227, 0.5)" }}>
+            Made by Sushanta for people.
+          </p>
           <nav className="footer__links" aria-label="Footer">
             <a href="#ask">Ask</a>
             <a href="#how">How it reads</a>
