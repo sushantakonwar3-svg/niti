@@ -5,7 +5,10 @@ import {
   Noto_Serif_Devanagari,
 } from "next/font/google";
 
-import "./globals.css";
+import "./styles/base.css";
+import "./styles/counsel.css";
+import "./styles/reading.css";
+import "./styles/sections.css";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
