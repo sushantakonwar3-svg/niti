@@ -1,6 +1,8 @@
 import type { Passage, Reading, SourceChoice, Step } from "./types";
 
 const DEFAULT_MODEL = "gemini-3.8-flash";
+const LITE_MODEL = "gemini-flash-lite-latest";
+const LITE_PINNED_MODEL = "gemini-3.5-flash-lite";
 const FALLBACK_MODEL = "gemini-flash-latest";
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -211,7 +213,15 @@ export function normaliseReading(
 export function getModelCandidates(): string[] {
   const configured = process.env.GEMINI_MODEL?.trim();
   return Array.from(
-    new Set([configured, DEFAULT_MODEL, FALLBACK_MODEL].filter(Boolean) as string[]),
+    new Set(
+      [
+        configured,
+        DEFAULT_MODEL,
+        LITE_MODEL,
+        LITE_PINNED_MODEL,
+        FALLBACK_MODEL,
+      ].filter(Boolean) as string[],
+    ),
   );
 }
 
@@ -276,8 +286,15 @@ export async function generateReading(
 ): Promise<{ reading: Reading; model: string }> {
   const models = getModelCandidates();
   let lastDetail = "";
+  let sawBusy = false;
+  let sawTimeout = false;
+  let sawNetwork = false;
+  const deadline = Date.now() + 60_000;
 
   for (const model of models) {
+    const remaining = deadline - Date.now();
+    if (remaining < 3_000) break;
+
     let response: Response;
 
     try {
@@ -288,22 +305,31 @@ export async function generateReading(
           "x-goog-api-key": apiKey,
         },
         body: JSON.stringify(buildRequestBody(question, source)),
-        signal: AbortSignal.timeout(45_000),
+        signal: AbortSignal.timeout(Math.min(28_000, remaining)),
         cache: "no-store",
       });
     } catch (error) {
-      const isTimeout = error instanceof Error && error.name === "TimeoutError";
-      throw new GeminiRequestError(
-        isTimeout
-          ? "Gemini took too long to answer. Please try again."
-          : "Could not reach Gemini. Check the connection and try again.",
-        504,
-      );
+      const isTimeout =
+        error instanceof Error &&
+        (error.name === "TimeoutError" || error.name === "AbortError");
+      if (isTimeout) {
+        sawTimeout = true;
+        lastDetail = `timeout on ${model}`;
+      } else {
+        sawNetwork = true;
+        lastDetail = `network error on ${model}`;
+      }
+      continue;
     }
 
-    if (response.status === 404) {
-      // A model name can be retired or unavailable to this key. Try the next alias.
+    if (response.status === 404 || response.status === 503) {
+      // A model name can be retired, unavailable to this key, or briefly busy.
+      // Try the next alias before giving up.
       lastDetail = readGeminiErrorDetail(await response.text().catch(() => ""));
+      if (response.status === 503) {
+        sawBusy = true;
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      }
       continue;
     }
 
@@ -367,6 +393,24 @@ export async function generateReading(
   console.error(
     `[niti] No Gemini model was available. Last detail: ${lastDetail.slice(0, 300)}`,
   );
+  if (sawBusy) {
+    throw new GeminiRequestError(
+      "Gemini is busy right now. Please try again in a moment.",
+      502,
+    );
+  }
+  if (sawTimeout) {
+    throw new GeminiRequestError(
+      "Gemini took too long to answer. Please try again.",
+      504,
+    );
+  }
+  if (sawNetwork) {
+    throw new GeminiRequestError(
+      "Could not reach Gemini. Check the connection and try again.",
+      504,
+    );
+  }
   throw new GeminiRequestError(
     "No Gemini model was available for this key. Set GEMINI_MODEL to a model your key can use.",
     502,
