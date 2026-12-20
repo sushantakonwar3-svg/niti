@@ -12,6 +12,7 @@ import {
   IconReset,
   IconWarning,
 } from "@/components/icons";
+import { buildLocalReading } from "@/lib/local";
 import {
   MAX_QUESTION_LENGTH,
   MIN_QUESTION_LENGTH,
@@ -25,6 +26,7 @@ import {
 
 type Phase = "idle" | "loading" | "done" | "error";
 type CopyState = "idle" | "copied" | "failed";
+type ReadingMode = "gemini" | "local" | "demo";
 
 const SHORT_LABELS: Record<SourceChoice, string> = {
   both: "Both",
@@ -109,7 +111,7 @@ function SourceCard({
   );
 }
 
-function buildCopyText(reading: Reading, demo: boolean): string {
+function buildCopyText(reading: Reading, mode: ReadingMode): string {
   const lines: string[] = [`Nīti reading — ${reading.title}`, "", reading.summary, ""];
 
   if (reading.gita.application || reading.gita.teaching) {
@@ -142,9 +144,11 @@ function buildCopyText(reading: Reading, demo: boolean): string {
   });
   lines.push("", `A question to carry: ${reading.reflection}`, "");
   lines.push(
-    demo
-      ? "(Example reading. Gemini is not connected yet.)"
-      : "(Generated with Gemini for reflection. Not professional advice.)",
+    mode === "demo"
+      ? "(Built-in guide reading. Gemini is not connected yet.)"
+      : mode === "local"
+        ? "(Built-in guide reading. Gemini was not available.)"
+        : "(Generated with Gemini for reflection. Not professional advice.)",
   );
 
   return lines.join("\n");
@@ -155,7 +159,7 @@ export default function CounselDesk() {
   const [source, setSource] = useState<SourceChoice>("both");
   const [phase, setPhase] = useState<Phase>("idle");
   const [reading, setReading] = useState<Reading | null>(null);
-  const [demo, setDemo] = useState(false);
+  const [mode, setMode] = useState<ReadingMode>("gemini");
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<boolean[]>([]);
   const [copyState, setCopyState] = useState<CopyState>("idle");
@@ -185,6 +189,22 @@ export default function CounselDesk() {
     };
   }, []);
 
+  function presentReading(nextReading: Reading, nextMode: ReadingMode) {
+    setReading(nextReading);
+    setMode(nextMode);
+    setChecked(nextReading.steps.map(() => false));
+    setPhase("done");
+
+    if (window.matchMedia("(max-width: 980px)").matches) {
+      window.setTimeout(() => {
+        resultRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 100);
+    }
+  }
+
   async function submitQuestion() {
     const trimmed = question.trim();
 
@@ -212,6 +232,16 @@ export default function CounselDesk() {
         | null;
 
       if (!response.ok) {
+        // Server or Gemini problems fall back to the built-in guide in the browser.
+        if (
+          response.status === 404 ||
+          response.status === 405 ||
+          response.status === 429 ||
+          response.status >= 500
+        ) {
+          presentReading(buildLocalReading(trimmed, source), "local");
+          return;
+        }
         const message =
           data && "error" in data && data.error
             ? data.error
@@ -220,23 +250,22 @@ export default function CounselDesk() {
       }
 
       if (!data || !("reading" in data) || !data.reading) {
-        throw new Error("The reading came back incomplete. Please try again.");
+        presentReading(buildLocalReading(trimmed, source), "local");
+        return;
       }
 
-      setReading(data.reading);
-      setDemo(Boolean(data.meta?.demo));
-      setChecked(data.reading.steps.map(() => false));
-      setPhase("done");
-
-      if (window.matchMedia("(max-width: 980px)").matches) {
-        window.setTimeout(() => {
-          resultRef.current?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          });
-        }, 100);
-      }
+      const nextMode: ReadingMode = data.meta?.demo
+        ? "demo"
+        : data.meta?.local
+          ? "local"
+          : "gemini";
+      presentReading(data.reading, nextMode);
     } catch (caught) {
+      if (caught instanceof TypeError) {
+        // The request did not reach the server (offline or blocked).
+        presentReading(buildLocalReading(trimmed, source), "local");
+        return;
+      }
       setError(
         caught instanceof Error
           ? caught.message
@@ -273,7 +302,7 @@ export default function CounselDesk() {
     setSource("both");
     setPhase("idle");
     setReading(null);
-    setDemo(false);
+    setMode("gemini");
     setError(null);
     setChecked([]);
     setCopyState("idle");
@@ -291,7 +320,7 @@ export default function CounselDesk() {
     if (!reading) return;
 
     try {
-      await navigator.clipboard.writeText(buildCopyText(reading, demo));
+      await navigator.clipboard.writeText(buildCopyText(reading, mode));
       setCopyState("copied");
     } catch {
       setCopyState("failed");
@@ -453,7 +482,8 @@ export default function CounselDesk() {
             <IconInfo />
             <span>
               Leave out names and private details. Your question goes to Gemini
-              only to create this reading. Nīti does not store it.
+              only to create this reading. If Gemini is down, it stays in your
+              browser. Nīti does not store it.
             </span>
           </p>
         </form>
@@ -551,12 +581,14 @@ export default function CounselDesk() {
                 <p className="kicker">Your reading</p>
                 <h3>{reading.title}</h3>
               </div>
-              {demo ? (
+              {mode !== "gemini" ? (
                 <div className="demo-banner" role="status">
                   <IconInfo />
                   <p>
-                    <strong>Example reading.</strong> Gemini is not connected
-                    yet, so this is a sample answer, not a personal reading.
+                    <strong>Built-in guide.</strong>{" "}
+                    {mode === "demo"
+                      ? "Gemini is not connected, so this reading comes from Nīti's simple built-in guide, not Gemini."
+                      : "Gemini is not available right now, so this reading comes from Nīti's simple built-in guide, not Gemini."}
                   </p>
                 </div>
               ) : null}
