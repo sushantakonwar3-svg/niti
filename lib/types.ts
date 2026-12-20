@@ -27,6 +27,7 @@ export interface GuideResponse {
     demo: boolean;
     model: string | null;
     source: SourceChoice;
+    local: boolean;
   };
 }
 

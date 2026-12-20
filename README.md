@@ -6,7 +6,7 @@ Ancient counsel for modern life. Ask a life question and receive a calm, structu
 
 - A one-page counsel desk: write your situation, pick both texts, the Gita, or the Arthashastra, and receive a structured reading.
 - Each reading gives the heart of the matter, a Gita passage, an Arthashastra passage, three practical next steps, and one question to carry.
-- Without a Gemini key, the site works in demo mode and clearly labels every answer as an example.
+- Without a Gemini key, or when Gemini is busy or unreachable, a simple built-in guide answers instead. It runs locally (in the browser if the API cannot be reached) and the page clearly labels that reading as a built-in guide reading, not Gemini.
 
 ## Run locally
 
@@ -19,7 +19,7 @@ Open `http://localhost:3000`.
 
 ## Connect Gemini
 
-The site shows example readings until `GEMINI_API_KEY` is set. Do not commit the key.
+The site uses the built-in guide until `GEMINI_API_KEY` is set. If Gemini fails, the built-in guide takes over automatically. Do not commit the key.
 
 - Create a key at [Google AI Studio](https://aistudio.google.com/api-keys).
 - Add `GEMINI_API_KEY` as an environment secret in your local or hosting environment.
@@ -39,7 +39,7 @@ The site shows example readings until `GEMINI_API_KEY` is set. Do not commit the
 - `components/CounselDesk.tsx` — question form and reading view
 - `app/api/guide/route.ts` — API route, validation, and rate limit
 - `lib/gemini.ts` — Gemini request, prompt, schema, and safety rules
-- `lib/demo.ts` — example reading when no key is set
+- `lib/local.ts` — simple built-in guide used when Gemini is not available
 - `app/styles/` — base, counsel desk, reading, and section styles
 
 ## A note on the answers

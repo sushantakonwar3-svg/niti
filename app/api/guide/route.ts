@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { buildDemoReading } from "@/lib/demo";
 import {
   GeminiRequestError,
   generateReading,
   getModelCandidates,
 } from "@/lib/gemini";
+import { buildLocalReading } from "@/lib/local";
 import {
   MAX_QUESTION_LENGTH,
   MIN_QUESTION_LENGTH,
@@ -94,12 +94,12 @@ export async function POST(request: Request) {
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
 
-  // Without a key the page still works as a clearly labelled example.
-  // Add GEMINI_API_KEY to switch every answer to live Gemini output.
+  // Without a key, use the built-in guide so the page still gives a reading.
+  // When Gemini is unavailable, the built-in guide takes over instead of an error.
   if (!apiKey) {
     return NextResponse.json<GuideResponse>({
-      reading: buildDemoReading(question, source),
-      meta: { demo: true, model: null, source },
+      reading: buildLocalReading(question, source),
+      meta: { demo: true, model: null, source, local: true },
     });
   }
 
@@ -107,24 +107,22 @@ export async function POST(request: Request) {
     const { reading, model } = await generateReading(question, source, apiKey);
     return NextResponse.json<GuideResponse>({
       reading,
-      meta: { demo: false, model, source },
+      meta: { demo: false, model, source, local: false },
     });
   } catch (error) {
     if (error instanceof GeminiRequestError) {
-      return NextResponse.json<ErrorResponse>(
-        { error: error.message },
-        { status: error.status },
+      console.error(`[niti] Gemini unavailable, using built-in guide: ${error.message}`);
+    } else {
+      console.error(
+        "[niti] Unexpected guide error, using built-in guide:",
+        error instanceof Error ? error.message : "unknown error",
       );
     }
 
-    console.error(
-      "[niti] Unexpected guide error:",
-      error instanceof Error ? error.message : "unknown error",
-    );
-    return NextResponse.json<ErrorResponse>(
-      { error: "Something went wrong while preparing the reading. Please try again." },
-      { status: 500 },
-    );
+    return NextResponse.json<GuideResponse>({
+      reading: buildLocalReading(question, source),
+      meta: { demo: false, model: null, source, local: true },
+    });
   }
 }
 
